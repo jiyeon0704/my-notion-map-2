@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<title>🌿 안내판 위치 지도</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+:root {
+  --forest:  #1a3a2a;
+  --forest2: #243d30;
+  --forest3: #2e5040;
+  --leaf:    #4a8c5c;
+  --leaf2:   #6aad7c;
+  --mint:    #a8d5b5;
+  --cream:   #f4f0e8;
+  --warm:    #ece8dc;
+  --text:    #1c2b22;
+  --text2:   #4a6a54;
+  --border:  #c8d8c0;
+  --shadow:  rgba(26,58,42,0.13);
+  --red:     #d94f3d;
+  --blue:    #3b82f6;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:'Noto Sans KR',sans-serif;background:var(--forest);overflow:hidden}
+
+/* ── 레이아웃 ── */
+#app{display:flex;width:100vw;height:100vh;position:relative}
+#map{flex:1;height:100%;z-index:1;background:#e8f0e8}
+
+/* Leaflet 커스텀 */
+.leaflet-control-zoom a{background:var(--forest2)!important;color:var(--mint)!important;border-color:var(--forest3)!important}
+.leaflet-control-zoom a:hover{background:var(--forest3)!important}
+.leaflet-control-attribution{font-size:10px!important;background:rgba(26,58,42,0.7)!important;color:#8ab898!important}
+.leaflet-control-attribution a{color:#a8d5b5!important}
+
+/* ── 패널 ── */
+#panel{
+  width:300px;height:100%;
+  background:var(--cream);
+  display:flex;flex-direction:column;
+  z-index:10;flex-shrink:0;
+  box-shadow:4px 0 24px var(--shadow);
+  transition:transform .3s cubic-bezier(.4,0,.2,1);
+}
+#panel.collapsed{transform:translateX(-300px)}
+
+#panel-toggle{
+  position:absolute;left:300px;top:50%;transform:translateY(-50%);
+  width:22px;height:56px;
+  background:var(--forest2);border:none;border-radius:0 8px 8px 0;
+  cursor:pointer;z-index:11;
+  display:flex;align-items:center;justify-content:center;
+  transition:left .3s cubic-bezier(.4,0,.2,1),background .2s;
+  box-shadow:2px 0 8px var(--shadow);
+}
+#panel-toggle:hover{background:var(--forest3)}
+#panel-toggle span{color:var(--mint);font-size:11px;transition:transform .3s}
+#panel.collapsed+#panel-toggle{left:0}
+#panel.collapsed+#panel-toggle span{transform:rotate(180deg)}
+
+/* ── 패널 헤더 ── */
+.panel-header{
+  background:linear-gradient(135deg,var(--forest) 0%,var(--forest3) 100%);
+  padding:16px 18px 14px;flex-shrink:0;
+}
+.panel-title{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.panel-title h2{font-size:15px;font-weight:700;color:var(--cream);letter-spacing:-.3px}
+.title-badge{
+  background:var(--leaf);color:var(--mint);
+  font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;
+}
+.edit-row{
+  display:flex;align-items:center;justify-content:space-between;
+  background:rgba(255,255,255,.08);border-radius:8px;padding:8px 12px;
+}
+.edit-label-wrap{font-size:12px;color:rgba(255,255,255,.6);display:flex;align-items:center;gap:6px}
+.status-dot{width:7px;height:7px;border-radius:50%;background:#555;transition:background .3s}
+#app.edit-mode .status-dot{background:#86efac;box-shadow:0 0 6px #86efac}
+.switch{position:relative;display:inline-block;width:42px;height:24px}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:rgba(255,255,255,.15);border-radius:24px;cursor:pointer;transition:.3s}
+.slider:before{content:"";position:absolute;width:18px;height:18px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.3s}
+input:checked+.slider{background:#4ade80}
+input:checked+.slider:before{transform:translateX(18px)}
+
+/* ── GPS 바 ── */
+.gps-bar{
+  background:var(--forest2);padding:8px 18px;
+  display:flex;align-items:center;justify-content:space-between;
+  flex-shrink:0;border-bottom:1px solid rgba(255,255,255,.06);
+}
+.gps-btns{display:flex;gap:6px}
+.btn-gps{
+  display:flex;align-items:center;gap:5px;
+  padding:5px 10px;
+  border:1px solid rgba(255,255,255,.15);border-radius:6px;
+  background:rgba(255,255,255,.07);color:#a8d5b5;
+  font-size:11px;font-family:inherit;cursor:pointer;transition:all .2s;
+}
+.btn-gps:hover{background:rgba(255,255,255,.15)}
+.btn-gps.active{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 0 10px rgba(59,130,246,.4)}
+#gpsInfo{display:none;flex-direction:column;align-items:flex-end}
+#gpsCoords{font-size:10px;color:#7ab88a;font-variant-numeric:tabular-nums}
+#gpsAccuracy{font-size:9px;color:#567a60}
+
+/* ── 패널 본문 ── */
+.panel-body{
+  flex:1;overflow-y:auto;padding:14px;
+  display:flex;flex-direction:column;gap:14px;min-height:0;
+}
+.panel-body::-webkit-scrollbar{width:4px}
+.panel-body::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+
+/* ── 카드 ── */
+.card{background:#fff;border-radius:12px;border:1px solid var(--border);overflow:hidden;box-shadow:0 1px 4px var(--shadow)}
+.card-head{
+  padding:9px 13px;background:var(--warm);border-bottom:1px solid var(--border);
+  font-size:11px;font-weight:700;color:var(--text2);
+  text-transform:uppercase;letter-spacing:.5px;
+  display:flex;align-items:center;gap:5px;
+}
+.card-body{padding:12px}
+
+/* ── 종류 입력 ── */
+.type-row{display:flex;gap:6px;margin-bottom:10px}
+.type-row input{
+  flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:8px;
+  font-size:12px;font-family:inherit;background:var(--cream);color:var(--text);transition:border .2s;
+}
+.type-row input:focus{outline:none;border-color:var(--leaf)}
+.btn-add{
+  padding:7px 12px;background:var(--forest);color:var(--mint);
+  border:none;border-radius:8px;font-size:12px;font-weight:600;
+  font-family:inherit;cursor:pointer;transition:background .2s;white-space:nowrap;
+}
+.btn-add:hover{background:var(--forest3)}
+
+#typeManageList{list-style:none;display:flex;flex-direction:column;gap:4px;max-height:200px;overflow-y:auto}
+#typeManageList::-webkit-scrollbar{width:3px}
+#typeManageList::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+.type-item{
+  display:flex;align-items:center;gap:8px;
+  padding:6px 8px;border-radius:8px;border:1px solid var(--border);
+  background:var(--cream);transition:background .15s;
+}
+.type-item:hover{background:var(--warm)}
+.type-thumb-wrap{flex-shrink:0;position:relative}
+.type-thumb{width:36px;height:36px;object-fit:cover;border-radius:6px;border:1px solid var(--border);display:block}
+.type-thumb-empty{
+  width:36px;height:36px;border-radius:6px;
+  border:1.5px dashed var(--border);background:var(--warm);
+  display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--text2);
+}
+.photo-badge{
+  position:absolute;bottom:-4px;right:-4px;
+  width:16px;height:16px;background:var(--leaf);
+  border-radius:50%;border:1.5px solid #fff;
+  display:flex;align-items:center;justify-content:center;
+  font-size:9px;cursor:pointer;transition:background .2s;
+}
+.photo-badge:hover{background:var(--forest)}
+.photo-file-input{display:none}
+.type-name{flex:1;font-size:13px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inline-type-input{flex:1;font-size:12px;padding:3px 7px;border:1px solid var(--leaf);border-radius:6px;font-family:inherit;background:#fff}
+.inline-type-input:focus{outline:none}
+.type-btns{display:flex;gap:3px;flex-shrink:0}
+.type-btns button{
+  width:26px;height:26px;border:1px solid var(--border);background:#fff;
+  border-radius:6px;cursor:pointer;font-size:12px;
+  display:flex;align-items:center;justify-content:center;transition:all .15s;
+}
+.type-btns button:hover{background:var(--warm);border-color:var(--leaf)}
+.type-btns button:disabled{opacity:.35;cursor:not-allowed}
+
+/* ── 핀 편집 카드 ── */
+.edit-card{opacity:.45;pointer-events:none;transition:opacity .3s}
+#app.edit-mode .edit-card{opacity:1;pointer-events:auto}
+.edit-hint{font-size:11px;color:var(--text2);text-align:center;padding:2px 0 6px}
+#app.edit-mode .edit-hint{display:none}
+#typeSelect{
+  width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;
+  font-size:13px;font-family:inherit;background:var(--cream);color:var(--text);
+  cursor:pointer;transition:border .2s;
+}
+#typeSelect:focus{outline:none;border-color:var(--leaf)}
+#typeSelect:disabled{opacity:.5;cursor:not-allowed}
+#selectedTypePhoto{
+  display:none;width:100%;max-height:130px;object-fit:cover;
+  border-radius:8px;border:1px solid var(--border);margin-top:8px;
+}
+
+/* ── 핀 목록 ── */
+.list-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.list-top-label{font-size:12px;font-weight:600;color:var(--text2)}
+.count-badge{
+  font-size:12px;font-weight:700;color:var(--leaf);
+  background:#e8f5ec;padding:2px 8px;border-radius:10px;
+}
+.search-wrap{position:relative;margin-bottom:6px}
+.search-wrap input{
+  width:100%;padding:7px 10px 7px 30px;border:1px solid var(--border);border-radius:8px;
+  font-size:12px;font-family:inherit;background:var(--cream);color:var(--text);transition:border .2s;
+}
+.search-wrap input:focus{outline:none;border-color:var(--leaf)}
+.search-icon{position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;pointer-events:none}
+
+.pin-list-section{flex:1;display:flex;flex-direction:column;min-height:0}
+#pinItems{
+  list-style:none;flex:1;overflow-y:auto;
+  display:flex;flex-direction:column;gap:4px;min-height:0;padding-right:2px;
+}
+#pinItems::-webkit-scrollbar{width:3px}
+#pinItems::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+.pin-group{border-radius:10px;border:1px solid var(--border);overflow:hidden;background:#fff}
+.pin-group-header{
+  display:flex;align-items:center;gap:8px;padding:8px 10px;
+  background:var(--warm);cursor:pointer;transition:background .15s;user-select:none;
+}
+.pin-group-header:hover{background:#ddd8cc}
+.grp-thumb{width:32px;height:32px;object-fit:cover;border-radius:6px;border:1px solid var(--border);flex-shrink:0}
+.grp-thumb-ph{width:32px;height:32px;border-radius:6px;background:var(--cream);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0}
+.grp-title{flex:1;font-size:13px;font-weight:600;color:var(--text)}
+.grp-count{font-size:11px;font-weight:700;color:var(--leaf);background:#e8f5ec;padding:2px 7px;border-radius:10px}
+.grp-chevron{font-size:10px;color:var(--text2);transition:transform .2s}
+.pin-group.open .grp-chevron{transform:rotate(90deg)}
+
+.pin-group-children{list-style:none;display:none}
+.pin-group.open .pin-group-children{display:block}
+
+.pin-child-item{
+  display:flex;align-items:center;gap:6px;
+  padding:7px 10px 7px 22px;border-top:1px solid #f0ece4;
+  cursor:pointer;transition:background .1s;
+}
+.pin-child-item:hover{background:#f8f5ef}
+.pin-child-item.active{background:#e8f5ec}
+.pin-dot{width:6px;height:6px;border-radius:50%;background:var(--leaf);flex-shrink:0}
+.pin-child-item.active .pin-dot{background:var(--red)}
+.pin-coord{flex:1;font-size:11px;color:var(--text2);font-variant-numeric:tabular-nums}
+.pin-child-item.active .pin-coord{color:var(--forest);font-weight:600}
+.pin-del{
+  opacity:0;background:none;border:none;cursor:pointer;
+  font-size:12px;padding:2px 5px;border-radius:4px;color:var(--red);transition:opacity .2s,background .15s;
+}
+.pin-child-item:hover .pin-del{opacity:.5}
+.pin-child-item:hover .pin-del:hover{opacity:1;background:#fde8e8}
+#app.edit-mode .pin-child-item .pin-del{opacity:.3}
+#app.edit-mode .pin-child-item:hover .pin-del{opacity:1}
+
+/* ── FAB ── */
+.map-fabs{position:absolute;right:16px;bottom:32px;z-index:999;display:flex;flex-direction:column;gap:8px}
+.fab{
+  width:42px;height:42px;border-radius:50%;border:none;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;font-size:18px;
+  box-shadow:0 3px 12px rgba(0,0,0,.25);transition:all .2s;
+  background:var(--forest2);color:var(--mint);
+}
+.fab:hover{transform:scale(1.08)}
+.fab.active{background:var(--blue);color:#fff;box-shadow:0 3px 14px rgba(59,130,246,.45)}
+
+/* ── 마커 ── */
+.m-wrap{position:relative;width:24px;height:24px;transition:opacity .3s}
+.m-dot{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:14px;height:14px;background:var(--leaf);
+  border:2.5px solid #fff;border-radius:50%;
+  box-shadow:0 0 0 1.5px rgba(0,0,0,.2),0 2px 5px rgba(0,0,0,.2);transition:all .2s;
+}
+.m-label{
+  position:absolute;top:-22px;left:50%;transform:translateX(-50%);
+  background:rgba(26,58,42,.88);color:#d4f0dc;
+  padding:2px 7px;border-radius:5px;font-size:10px;font-weight:600;
+  white-space:nowrap;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.2);
+}
+.m-wrap.sel .m-dot{background:var(--red)!important;transform:translate(-50%,-50%) scale(1.35);box-shadow:0 0 0 2px rgba(217,79,61,.3),0 2px 8px rgba(217,79,61,.4)}
+.marker-faded{opacity:.2}
+.marker-faded:hover{opacity:.6}
+@keyframes blink{
+  0%,100%{opacity:1;transform:translate(-50%,-50%) scale(1.3)}
+  50%{opacity:.15;transform:translate(-50%,-50%) scale(.8)}
+}
+.marker-blink .m-dot{animation:blink .55s infinite;background:var(--red)!important}
+
+/* GPS 마커 */
+.gps-dot{position:relative;width:22px;height:22px}
+.gps-pulse{position:absolute;inset:0;border-radius:50%;background:rgba(59,130,246,.25);animation:gpsPulse 2s ease-out infinite}
+.gps-core{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;background:var(--blue);border:2.5px solid #fff;box-shadow:0 0 0 1.5px var(--blue),0 2px 6px rgba(59,130,246,.5)}
+@keyframes gpsPulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(2.8);opacity:0}}
+
+/* ── 토스트 ── */
+#toast{
+  position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(16px);
+  background:var(--forest);color:var(--mint);
+  padding:9px 20px;border-radius:20px;font-size:13px;
+  opacity:0;pointer-events:none;transition:all .28s cubic-bezier(.4,0,.2,1);
+  z-index:9999;box-shadow:0 4px 16px rgba(0,0,0,.25);white-space:nowrap;
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ── 모바일 ── */
+@media(max-width:768px){
+  html,body{overflow:auto}
+  #app{flex-direction:column;height:auto;min-height:100dvh;overflow:visible}
+  #map{height:55vw;min-height:260px;max-height:50vh;order:1}
+  #panel{width:100%;height:auto;order:2;transform:none!important;box-shadow:0 -4px 16px var(--shadow)}
+  #panel-toggle{display:none}
+  .panel-body{overflow-y:visible;flex:none}
+  .pin-list-section{flex:none;min-height:auto}
+  #pinItems{overflow-y:visible;flex:none;min-height:auto}
+  .map-fabs{right:10px;bottom:16px}
+  #app.edit-mode .pin-del{opacity:.4}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="panel">
+    <div class="panel-header">
+      <div class="panel-title">
+        <h2>🌿 안내판 위치 지도</h2>
+        <span class="title-badge" id="totalBadge">0</span>
+      </div>
+      <div class="edit-row">
+        <span class="edit-label-wrap">
+          <span class="status-dot"></span>편집 모드
+        </span>
+        <label class="switch">
+          <input type="checkbox" id="editModeSwitch">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="gps-bar">
+      <div class="gps-btns">
+        <button class="btn-gps" id="gpsBtn">📡 내 위치</button>
+        <button class="btn-gps" id="centerGpsBtn" title="내 위치로 이동">🎯</button>
+      </div>
+      <div id="gpsInfo">
+        <span id="gpsCoords">—</span>
+        <span id="gpsAccuracy">—</span>
+      </div>
+    </div>
+
+    <div class="panel-body">
+
+      <div class="card">
+        <div class="card-head">📌 안내판 종류 관리</div>
+        <div class="card-body">
+          <div class="type-row">
+            <input id="newTypeInput" type="text" placeholder="새 종류 이름 입력"/>
+            <button class="btn-add" id="addTypeBtn">+ 추가</button>
+          </div>
+          <ul id="typeManageList"></ul>
+        </div>
+      </div>
+
+      <div class="card edit-card">
+        <div class="card-head">✏️ 선택한 핀 편집</div>
+        <div class="card-body">
+          <p class="edit-hint">편집 모드에서 핀을 선택하세요</p>
+          <select id="typeSelect" disabled>
+            <option value="">(핀을 선택하세요)</option>
+          </select>
+          <img id="selectedTypePhoto" alt="안내판 사진"/>
+        </div>
+      </div>
+
+      <div class="pin-list-section">
+        <div class="list-top">
+          <span class="list-top-label">📍 등록된 핀</span>
+          <span class="count-badge">총 <span id="totalPinCount">0</span>개</span>
+        </div>
+        <div class="search-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="search" id="pinSearchInput" placeholder="종류 이름으로 검색..."/>
+        </div>
+        <ul id="pinItems"></ul>
+      </div>
+
+    </div>
+  </div>
+
+  <button id="panel-toggle"><span>◀</span></button>
+
+  <div id="map"></div>
+
+  <div class="map-fabs">
+    <button class="fab" id="fabGpsBtn" title="내 위치 추적">📡</button>
+    <button class="fab" id="fabCenterBtn" title="내 위치로 이동">🎯</button>
+  </div>
+
+</div>
+<div id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc,
+         onSnapshot, serverTimestamp, query, where, getDocs,
+         writeBatch, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import { getStorage, ref as sRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
+
+const FB = {
+  apiKey:"AIzaSyB1r9RKhbbgXMvUFh3s69f1Lt5xIYr8t6U",
+  authDomain:"infomap-52f57.firebaseapp.com",
+  projectId:"infomap-52f57",
+  storageBucket:"infomap-52f57.firebasestorage.app",
+  messagingSenderId:"1039788996752",
+  appId:"1:1039788996752:web:1ebca93b29d79033638015"
+};
+const COLL='infomap_pins', TYPES_ID='--pin-types--';
+// ★ 수목원 실제 좌표로 변경하세요
+const CENTER=[37.5,127.0], ZOOM=17;
+
+let map,db,storage;
+let PIN_TYPES=[];
+const MM=new Map(); // markerMap
+let selId=null,editMode=false;
+let gpsM=null,gpsC=null,gpsW=null,gpsOn=false;
+
+/* 아이콘 */
+function mkIcon(title,sel){
+  return L.divIcon({
+    html:`<div class="m-wrap${sel?' sel':''}"><div class="m-label">${title||'?'}</div><div class="m-dot"></div></div>`,
+    className:'',iconSize:[24,24],iconAnchor:[12,12]
+  });
+}
+function gpsIcon(){
+  return L.divIcon({
+    html:`<div class="gps-dot"><div class="gps-pulse"></div><div class="gps-core"></div></div>`,
+    className:'',iconSize:[22,22],iconAnchor:[11,11]
+  });
+}
+
+/* 마커 스타일 */
+function resetSt(){MM.forEach(r=>r.el?.classList.remove('marker-blink','marker-faded'))}
+function hlGroup(ms){
+  resetSt();
+  const ids=new Set();
+  ms.forEach(m=>{for(const[id,r]of MM)if(r.marker===m){ids.add(id);break}});
+  MM.forEach((r,id)=>{
+    if(ids.has(id))r.el?.classList.add('marker-blink');
+    else r.el?.classList.add('marker-faded');
+  });
+}
+
+function selectPin(id){
+  if(selId&&MM.has(selId)){
+    const p=MM.get(selId);
+    p.marker.setIcon(mkIcon(p.data.title,false));
+    document.querySelector(`.pin-child-item[data-id="${selId}"]`)?.classList.remove('active');
+  }
+  selId=id;
+  const sel=document.getElementById('typeSelect');
+  if(id&&MM.has(id)){
+    const r=MM.get(id);
+    r.marker.setIcon(mkIcon(r.data.title,true));
+    r.el=r.marker.getElement();
+    document.querySelector(`.pin-child-item[data-id="${id}"]`)?.classList.add('active');
+    sel.value=PIN_TYPES.find(t=>t.name===r.data.title)?r.data.title:'';
+    sel.disabled=!editMode;
+    showPhoto(r.data.title);
+  } else { sel.value='';sel.disabled=true;showPhoto(null); }
+}
+
+function showPhoto(name){
+  const img=document.getElementById('selectedTypePhoto');
+  const t=name&&PIN_TYPES.find(t=>t.name===name);
+  if(t?.photoURL){img.src=t.photoURL;img.style.display='block';}
+  else img.style.display='none';
+}
+
+/* 마커 CRUD */
+function addPin(id,data){
+  if(MM.has(id))return;
+  const marker=L.marker([data.lat,data.lng],{icon:mkIcon(data.title,id===selId),draggable:editMode}).addTo(map);
+  marker.on('click',e=>{L.DomEvent.stopPropagation(e);resetSt();selectPin(id);});
+  marker.on('dragend',async()=>{
+    const p=marker.getLatLng();
+    await updateDoc(doc(db,COLL,id),{lat:p.lat,lng:p.lng,updatedAt:serverTimestamp()});
+  });
+  MM.set(id,{marker,el:marker.getElement(),data});
+}
+function updPin(id,data){
+  const r=MM.get(id);
+  if(!r){addPin(id,data);return;}
+  r.data=data;r.marker.setLatLng([data.lat,data.lng]);
+  r.marker.setIcon(mkIcon(data.title,id===selId));
+  r.el=r.marker.getElement();
+}
+function delPin(id){
+  const r=MM.get(id);if(!r)return;
+  r.marker.remove();MM.delete(id);
+  if(selId===id)selectPin(null);
+}
+
+/* 목록 */
+function refreshList(){
+  const ul=document.getElementById('pinItems');
+  const term=document.getElementById('pinSearchInput').value.toLowerCase();
+  ul.innerHTML='';
+  const g={};let tot=0;
+  MM.forEach((r,id)=>{tot++;const k=r.data.title||'(미분류)';(g[k]=g[k]||[]).push({id,...r});});
+  document.getElementById('totalPinCount').textContent=tot;
+  document.getElementById('totalBadge').textContent=tot;
+  Object.entries(g).sort(([a],[b])=>a.localeCompare(b))
+    .filter(([type])=>type.toLowerCase().includes(term))
+    .forEach(([type,pins])=>{
+      const t=PIN_TYPES.find(t=>t.name===type);
+      const th=t?.photoURL
+        ?`<img class="grp-thumb" src="${t.photoURL}"/>`
+        :`<div class="grp-thumb-ph">📍</div>`;
+      const li=document.createElement('li');
+      li.className='pin-group';
+      li.innerHTML=`
+        <div class="pin-group-header">
+          ${th}
+          <span class="grp-title">${type}</span>
+          <span class="grp-count">${pins.length}</span>
+          <span class="grp-chevron">▶</span>
+        </div>
+        <ul class="pin-group-children"></ul>`;
+      const hdr=li.querySelector('.pin-group-header');
+      const children=li.querySelector('.pin-group-children');
+      pins.forEach(pin=>{
+        const ci=document.createElement('li');
+        ci.className='pin-child-item';ci.dataset.id=pin.id;
+        if(pin.id===selId)ci.classList.add('active');
+        ci.innerHTML=`<span class="pin-dot"></span><span class="pin-coord">${pin.data.lat.toFixed(5)}, ${pin.data.lng.toFixed(5)}</span><button class="pin-del" title="삭제">✕</button>`;
+        ci.onclick=e=>{
+          if(e.target.closest('.pin-del'))return;
+          resetSt();selectPin(pin.id);
+          map.flyTo([pin.data.lat,pin.data.lng],19,{duration:1.2});
+        };
+        ci.querySelector('.pin-del').onclick=async e=>{
+          e.stopPropagation();
+          if(!editMode){showToast("편집 모드를 켜주세요");return;}
+          if(confirm('이 핀을 삭제할까요?'))await deleteDoc(doc(db,COLL,pin.id));
+        };
+        children.appendChild(ci);
+      });
+      hdr.onclick=()=>{
+        li.classList.toggle('open');
+        const ms=pins.map(p=>MM.get(p.id)?.marker).filter(Boolean);
+        if(ms.length){resetSt();selectPin(null);hlGroup(ms);map.fitBounds(L.featureGroup(ms).getBounds().pad(.3),{animate:true});}
+      };
+      ul.appendChild(li);
+    });
+}
+
+/* 편집 모드 */
+function setEdit(on){
+  editMode=on;
+  document.getElementById('app').classList.toggle('edit-mode',on);
+  MM.forEach(r=>on?r.marker.dragging.enable():r.marker.dragging.disable());
+  selectPin(selId);renderTypeList();
+}
+
+/* 종류 */
+async function saveTypes(){await setDoc(doc(db,COLL,TYPES_ID),{list:PIN_TYPES})}
+function refreshTypeSel(){
+  const sel=document.getElementById('typeSelect');
+  sel.innerHTML='<option value="">(핀을 선택하세요)</option>';
+  PIN_TYPES.forEach(t=>{const o=document.createElement('option');o.value=t.name;o.textContent=t.name;sel.appendChild(o);});
+  if(selId&&MM.has(selId)){const tit=MM.get(selId).data.title;if(PIN_TYPES.find(t=>t.name===tit))sel.value=tit;}
+  renderTypeList();
+}
+function renderTypeList(){
+  const list=document.getElementById('typeManageList');list.innerHTML='';
+  PIN_TYPES.forEach(typeObj=>{
+    const li=document.createElement('li');li.className='type-item';
+    li.innerHTML=`
+      <div class="type-thumb-wrap">
+        ${typeObj.photoURL?`<img class="type-thumb" src="${typeObj.photoURL}"/>`:`<div class="type-thumb-empty">📋</div>`}
+        <label class="photo-badge" title="사진 등록" style="${!editMode?'opacity:.35;pointer-events:none':''}">
+          📷<input type="file" accept="image/*" class="photo-file-input"/>
+        </label>
+      </div>
+      <span class="type-name">${typeObj.name}</span>
+      <div class="type-btns">
+        <button class="ren-btn" title="이름 변경" ${!editMode?'disabled':''}>✏️</button>
+        <button class="del-btn" title="삭제" ${!editMode?'disabled':''}>🗑</button>
+      </div>`;
+    li.querySelector('.photo-file-input').onchange=async e=>{
+      const file=e.target.files[0];if(!file)return;
+      showToast("업로드 중...");
+      try{
+        const r=sRef(storage,`pin-type-photos/${typeObj.name}_${Date.now()}`);
+        await uploadBytes(r,file);const url=await getDownloadURL(r);
+        PIN_TYPES=PIN_TYPES.map(t=>t.name===typeObj.name?{...t,photoURL:url}:t);
+        await saveTypes();showToast("사진 등록 완료 ✅");
+      }catch(err){showToast("업로드 실패: "+err.message);}
+    };
+    li.querySelector('.ren-btn').onclick=()=>{
+      if(!editMode)return;
+      const ns=li.querySelector('.type-name');const orig=typeObj.name;
+      const inp=document.createElement('input');inp.className='inline-type-input';inp.value=orig;
+      inp.onkeydown=e=>{if(e.key==='Enter')inp.blur()};
+      inp.onblur=async()=>{
+        const nv=inp.value.trim();
+        if(!nv||nv===orig){renderTypeList();return;}
+        if(PIN_TYPES.find(t=>t.name===nv)){showToast("이미 존재하는 이름입니다.");renderTypeList();return;}
+        const q=query(collection(db,COLL),where("title","==",orig));
+        const snap=await getDocs(q);const batch=writeBatch(db);
+        snap.forEach(d=>batch.update(d.ref,{title:nv,updatedAt:serverTimestamp()}));
+        await batch.commit();
+        PIN_TYPES=PIN_TYPES.map(t=>t.name===orig?{...t,name:nv}:t);
+        PIN_TYPES.sort((a,b)=>a.name.localeCompare(b.name));await saveTypes();
+      };
+      ns.replaceWith(inp);inp.focus();
+    };
+    li.querySelector('.del-btn').onclick=async()=>{
+      if(!editMode)return;
+      if(!confirm(`'${typeObj.name}' 종류를 삭제할까요?`))return;
+      const q=query(collection(db,COLL),where("title","==",typeObj.name));
+      const snap=await getDocs(q);const batch=writeBatch(db);
+      snap.forEach(d=>batch.update(d.ref,{title:'',updatedAt:serverTimestamp()}));
+      await batch.commit();
+      PIN_TYPES=PIN_TYPES.filter(t=>t.name!==typeObj.name);await saveTypes();
+    };
+    list.appendChild(li);
+  });
+}
+
+/* GPS */
+function startGPS(){
+  if(!navigator.geolocation){showToast("GPS를 지원하지 않는 브라우저예요.");return;}
+  gpsOn=true;
+  ['gpsBtn','fabGpsBtn'].forEach(id=>document.getElementById(id).classList.add('active'));
+  showToast("📡 GPS 추적 시작");
+  gpsW=navigator.geolocation.watchPosition(pos=>{
+    const{latitude:la,longitude:lo,accuracy:ac}=pos.coords;
+    document.getElementById('gpsCoords').textContent=`${la.toFixed(6)}, ${lo.toFixed(6)}`;
+    document.getElementById('gpsAccuracy').textContent=`±${Math.round(ac)}m`;
+    document.getElementById('gpsInfo').style.display='flex';
+    if(!gpsM){
+      gpsM=L.marker([la,lo],{icon:gpsIcon(),zIndexOffset:2000}).addTo(map);
+      gpsC=L.circle([la,lo],{radius:ac,color:'#3b82f6',fillColor:'#3b82f6',fillOpacity:.08,weight:1}).addTo(map);
+      map.flyTo([la,lo],ZOOM,{duration:1.5});
+    }else{gpsM.setLatLng([la,lo]);gpsC.setLatLng([la,lo]);gpsC.setRadius(ac);}
+  },err=>{showToast("GPS 오류: "+err.message);stopGPS();},{enableHighAccuracy:true,maximumAge:5000});
+}
+function stopGPS(){
+  if(gpsW!==null)navigator.geolocation.clearWatch(gpsW);
+  gpsOn=false;
+  ['gpsBtn','fabGpsBtn'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  document.getElementById('gpsInfo').style.display='none';
+  gpsM?.remove();gpsM=null;gpsC?.remove();gpsC=null;
+}
+function toGPS(){
+  if(gpsM)map.flyTo(gpsM.getLatLng(),ZOOM,{duration:1});
+  else showToast("GPS가 활성화되지 않았어요.");
+}
+
+/* 토스트 */
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2400);
+}
+
+/* 초기화 */
+window.addEventListener('load',async()=>{
+  /* ── 지도: window.load 후 초기화로 타이밍 문제 해결 ── */
+  map=L.map('map',{zoomControl:false});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    attribution:'© OpenStreetMap contributors',
+    maxZoom:22,maxNativeZoom:19
+  }).addTo(map);
+  map.setView(CENTER,ZOOM);
+  L.control.zoom({position:'topright'}).addTo(map);
+  /* 패널 렌더 후 지도 크기 재계산 */
+  requestAnimationFrame(()=>setTimeout(()=>map.invalidateSize(),50));
+
+  /* 패널 토글 */
+  const panel=document.getElementById('panel');
+  document.getElementById('panel-toggle').onclick=()=>{
+    panel.classList.toggle('collapsed');
+    setTimeout(()=>map.invalidateSize(),320);
+  };
+
+  /* Firebase */
+  try{
+    const app=initializeApp(FB);
+    db=getFirestore(app);storage=getStorage(app);
+    await signInAnonymously(getAuth(app));
+  }catch(e){showToast("Firebase 오류");console.error(e);return;}
+
+  onSnapshot(doc(db,COLL,TYPES_ID),snap=>{
+    if(!snap.exists())return;
+    const raw=snap.data().list||[];
+    PIN_TYPES=raw.map(t=>typeof t==='string'?{name:t,photoURL:null}:t);
+    PIN_TYPES.sort((a,b)=>a.name.localeCompare(b.name));
+    refreshTypeSel();
+  });
+
+  onSnapshot(query(collection(db,COLL)),snap=>{
+    snap.docChanges().forEach(ch=>{
+      if(ch.doc.id===TYPES_ID)return;
+      if(ch.type==='added')addPin(ch.doc.id,ch.doc.data());
+      if(ch.type==='modified')updPin(ch.doc.id,ch.doc.data());
+      if(ch.type==='removed')delPin(ch.doc.id);
+    });
+    refreshList();
+  });
+
+  map.on('click',async e=>{
+    resetSt();
+    if(!editMode){selectPin(null);return;}
+    if(e.originalEvent.target.closest('.leaflet-marker-icon'))return;
+    const r=await addDoc(collection(db,COLL),{title:'',lat:e.latlng.lat,lng:e.latlng.lng,updatedAt:serverTimestamp()});
+    selectPin(r.id);showToast("핀 추가됨. 종류를 선택하세요.");
+  });
+
+  document.getElementById('editModeSwitch').onchange=e=>setEdit(e.target.checked);
+  document.getElementById('addTypeBtn').onclick=async()=>{
+    if(!editMode){showToast("편집 모드를 켜주세요");return;}
+    const inp=document.getElementById('newTypeInput');
+    const name=inp.value.trim();if(!name)return;
+    if(PIN_TYPES.find(t=>t.name===name)){showToast("이미 존재하는 종류예요.");return;}
+    PIN_TYPES.push({name,photoURL:null});
+    PIN_TYPES.sort((a,b)=>a.name.localeCompare(b.name));
+    await saveTypes();inp.value='';
+  };
+  document.getElementById('newTypeInput').onkeydown=e=>{if(e.key==='Enter')document.getElementById('addTypeBtn').click()};
+  document.getElementById('typeSelect').onchange=async e=>{
+    if(!selId)return;
+    await updateDoc(doc(db,COLL,selId),{title:e.target.value,updatedAt:serverTimestamp()});
+    showPhoto(e.target.value);
+  };
+  document.getElementById('pinSearchInput').oninput=refreshList;
+  document.getElementById('gpsBtn').onclick=()=>gpsOn?stopGPS():startGPS();
+  document.getElementById('centerGpsBtn').onclick=toGPS;
+  document.getElementById('fabGpsBtn').onclick=()=>gpsOn?stopGPS():startGPS();
+  document.getElementById('fabCenterBtn').onclick=toGPS;
+});
+</script>
+</body>
+</html>
